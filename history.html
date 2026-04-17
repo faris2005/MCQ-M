@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>History — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container">
+  <div class="page-header">
+    <div class="page-header-left">
+      <h2>Attempt History</h2>
+      <p>Review past exams and study wrong answers</p>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('all')">All Attempts</button>
+    <button class="tab-btn" onclick="switchTab('wrong')">Wrong Answers Review</button>
+  </div>
+
+  <div id="tab-all">
+    <div id="attempts-table"><div class="loading-center"><div class="spinner"></div></div></div>
+  </div>
+  <div id="tab-wrong" style="display:none;">
+    <div id="wrong-list"><div class="loading-center"><div class="spinner"></div></div></div>
+  </div>
+</div>
+</div>
+
+<!-- ATTEMPT DETAIL MODAL -->
+<div class="modal-overlay" id="modal-attempt">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="att-modal-title">Attempt Details</h3>
+      <button class="close-btn" onclick="closeModal('modal-attempt')">✕</button>
+    </div>
+    <div class="modal-body" id="att-modal-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-attempt')">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAuth();
+initNav('history');
+
+let attemptsData = [];
+let wrongData = [];
+let activeTab = 'all';
+let wrongLoaded = false;
+
+loadAttempts();
+
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', (i===0&&tab==='all')||(i===1&&tab==='wrong')));
+  document.getElementById('tab-all').style.display = tab === 'all' ? 'block' : 'none';
+  document.getElementById('tab-wrong').style.display = tab === 'wrong' ? 'block' : 'none';
+  if (tab === 'wrong' && !wrongLoaded) loadWrong();
+}
+
+async function loadAttempts() {
+  try {
+    const data = await GET('/attempts');
+    attemptsData = data.attempts || [];
+    renderAttempts();
+  } catch (err) {
+    document.getElementById('attempts-table').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+
+function renderAttempts() {
+  const el = document.getElementById('attempts-table');
+  if (!attemptsData.length) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">📜</div><h3>No attempts yet</h3><p>Start an exam to see your history here</p><a href="/pages/exams.html" class="btn btn-primary" style="margin-top:16px;">Browse Exams</a></div>`;
+    return;
+  }
+  el.innerHTML = `
+    <div class="card" style="padding:0;overflow:hidden;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Exam</th>
+            <th>Type</th>
+            <th>Score</th>
+            <th>Result</th>
+            <th>Correct</th>
+            <th>Time</th>
+            <th>Date</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${attemptsData.map(a => `
+            <tr class="attempt-row" onclick="viewAttempt('${a.id}')">
+              <td style="font-weight:600;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(a.exam_title)}</td>
+              <td><span class="tag ${TYPE_TAG[a.exam_type]||'tag-accent'}" style="font-size:11px;">${a.exam_type||'—'}</span></td>
+              <td style="font-family:var(--font-head);font-weight:700;color:${a.passed?'var(--green)':'var(--red)'};">${a.score}%</td>
+              <td><span class="tag ${a.passed?'tag-green':'tag-red'}">${a.passed?'PASS':'FAIL'}</span></td>
+              <td style="color:var(--text2);">${a.correct_count} / ${a.total_questions}</td>
+              <td style="color:var(--text2);font-size:13px;">${fmtTime(a.time_spent_seconds)}</td>
+              <td style="color:var(--text2);font-size:13px;white-space:nowrap;">${fmtDate(a.submitted_at)}</td>
+              <td><button class="btn btn-outline btn-sm" onclick="event.stopPropagation();viewAttempt('${a.id}')">Review</button></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+async function loadWrong() {
+  try {
+    const data = await GET('/attempts/wrong-answers/summary');
+    wrongData = data.questions || [];
+    wrongLoaded = true;
+    renderWrong();
+  } catch (err) {
+    document.getElementById('wrong-list').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+
+function renderWrong() {
+  const el = document.getElementById('wrong-list');
+  if (!wrongData.length) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">🎉</div><h3>No wrong answers!</h3><p>You've gotten everything right across all your attempts.</p></div>`;
+    return;
+  }
+  el.innerHTML = `
+    <div style="margin-bottom:16px;font-size:14px;color:var(--text2);">Showing ${wrongData.length} question${wrongData.length!==1?'s':''} you've answered incorrectly, sorted by frequency.</div>
+    ${wrongData.map(q => `
+      <div class="card" style="margin-bottom:14px;">
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
+          <span class="tag tag-red">Wrong ${q.wrong_count}×</span>
+          ${q.subject ? `<span class="tag tag-accent">${escHtml(q.subject)}</span>` : ''}
+          ${q.difficulty ? `<span class="tag ${DIFF_TAG[q.difficulty]||'tag-amber'}">${q.difficulty}</span>` : ''}
+        </div>
+        <p style="font-size:15px;font-weight:500;line-height:1.6;margin-bottom:14px;">${escHtml(q.text)}</p>
+        ${q.image_data ? `<img src="${q.image_data}" class="img-preview" style="max-height:180px;margin-bottom:14px;" />` : ''}
+        <div>${(q.options||[]).map((opt, i) => {
+          const isCorrect = i === q.correct;
+          return `<div class="option-item ${isCorrect ? 'show-correct' : ''}" style="cursor:default;">
+            <div class="option-letter">${LETTERS[i]}</div>
+            <div class="option-text">${escHtml(opt.option_text||opt.text||opt)}</div>
+            ${isCorrect ? '<span class="option-mark" style="color:var(--green);">✓ Correct</span>' : ''}
+          </div>`;
+        }).join('')}</div>
+        ${q.explanation ? `<div class="explanation-box"><div class="explanation-label">Explanation</div>${escHtml(q.explanation)}</div>` : ''}
+      </div>`).join('')}`;
+}
+
+async function viewAttempt(id) {
+  document.getElementById('att-modal-body').innerHTML = '<div class="loading-center"><div class="spinner"></div></div>';
+  openModal('modal-attempt');
+  try {
+    const data = await GET(`/attempts/${id}`);
+    const { attempt, answers } = data;
+    const mins = Math.floor(attempt.time_spent_seconds / 60);
+    const secs = attempt.time_spent_seconds % 60;
+
+    document.getElementById('att-modal-title').textContent = attempt.exam_title;
+    document.getElementById('att-modal-body').innerHTML = `
+      <div class="grid-4" style="margin-bottom:20px;">
+        <div class="stat-card"><div class="stat-label">Score</div><div class="stat-value" style="color:${attempt.passed?'var(--green)':'var(--red)'};font-size:22px;">${attempt.score}%</div></div>
+        <div class="stat-card"><div class="stat-label">Correct</div><div class="stat-value" style="font-size:22px;">${attempt.correct_count}</div></div>
+        <div class="stat-card"><div class="stat-label">Wrong</div><div class="stat-value" style="font-size:22px;">${attempt.total_questions - attempt.correct_count}</div></div>
+        <div class="stat-card"><div class="stat-label">Time</div><div class="stat-value" style="font-size:20px;">${mins}m${secs}s</div></div>
+      </div>
+      <div style="font-size:12px;color:var(--text3);margin-bottom:16px;">${fmtDate(attempt.submitted_at)}</div>
+      ${answers.map((a, idx) => `
+        <div style="border-bottom:1px solid var(--border);padding:14px 0;">
+          <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--text3);">Q${idx+1}</span>
+            <span class="tag ${a.is_correct ? 'tag-green' : 'tag-red'}" style="font-size:11px;">${a.is_correct ? '✓' : '✗'}</span>
+            ${a.subject ? `<span class="tag tag-accent" style="font-size:11px;">${escHtml(a.subject)}</span>` : ''}
+          </div>
+          <p style="font-size:14px;margin-bottom:8px;line-height:1.5;">${escHtml(a.question_text)}</p>
+          ${a.image_data ? `<img src="${a.image_data}" class="img-preview" style="max-height:120px;margin-bottom:8px;" />` : ''}
+          <div style="font-size:13px;display:flex;flex-wrap:wrap;gap:12px;">
+            ${a.selected_option !== null
+              ? `<span>Your answer: <strong style="color:${a.is_correct?'var(--green)':'var(--red)'};">${LETTERS[a.selected_option]}: ${escHtml((a.options||[])[a.selected_option]?.option_text||'')}</strong></span>`
+              : '<span style="color:var(--text3);">Not answered</span>'}
+            ${!a.is_correct && a.correct_option !== undefined && a.correct_option >= 0
+              ? `<span>Correct: <strong style="color:var(--green);">${LETTERS[a.correct_option]}: ${escHtml((a.options||[])[a.correct_option]?.option_text||'')}</strong></span>`
+              : ''}
+          </div>
+          ${a.explanation ? `<div class="explanation-box" style="margin-top:10px;"><div class="explanation-label">Explanation</div>${escHtml(a.explanation)}</div>` : ''}
+        </div>`).join('')}`;
+  } catch (err) {
+    document.getElementById('att-modal-body').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+</script>
+</body>
+</html>

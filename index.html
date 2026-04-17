@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ExamPro — Sign In</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="toast-container"></div>
+
+<div class="auth-page">
+  <div class="auth-box">
+    <div class="auth-logo">
+      <div class="auth-logo-text">Exam<span style="color:var(--text)">Pro</span></div>
+      <div class="auth-logo-sub">MCQ Examination Platform</div>
+    </div>
+
+    <div class="card" style="background:var(--bg2);">
+      <div class="tabs" id="auth-tabs">
+        <button class="tab-btn active" onclick="switchTab('login')">Sign In</button>
+        <button class="tab-btn" onclick="switchTab('register')">Register</button>
+      </div>
+
+      <!-- LOGIN -->
+      <div id="tab-login">
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" id="login-email" placeholder="you@example.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password"
+                 onkeydown="if(event.key==='Enter') doLogin()" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:4px;" id="login-btn" onclick="doLogin()">
+          Sign In →
+        </button>
+        <div style="margin-top:16px;padding:12px;background:var(--bg3);border-radius:var(--radius2);font-size:13px;color:var(--text3);line-height:1.8;">
+          <strong style="color:var(--text2);">Admin:</strong> admin@exam.com / password<br>
+          <strong style="color:var(--text2);">Student:</strong> student@exam.com / password
+        </div>
+      </div>
+
+      <!-- REGISTER -->
+      <div id="tab-register" style="display:none;">
+        <div class="form-group">
+          <label>Full Name</label>
+          <input type="text" id="reg-name" placeholder="Your Name" autocomplete="name" />
+        </div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <input type="email" id="reg-email" placeholder="you@example.com" autocomplete="email" />
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input type="password" id="reg-password" placeholder="Minimum 6 characters" autocomplete="new-password"
+                 onkeydown="if(event.key==='Enter') doRegister()" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:4px;" id="reg-btn" onclick="doRegister()">
+          Create Account →
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+// Already logged in?
+if (getToken() && getUser()) window.location.href = '/pages/dashboard.html';
+
+function switchTab(tab) {
+  document.getElementById('tab-login').style.display    = tab === 'login'    ? 'block' : 'none';
+  document.getElementById('tab-register').style.display = tab === 'register' ? 'block' : 'none';
+  document.querySelectorAll('#auth-tabs .tab-btn').forEach((b, i) =>
+    b.classList.toggle('active', (i===0 && tab==='login') || (i===1 && tab==='register'))
+  );
+}
+
+async function doLogin() {
+  const email    = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  if (!email || !password) { toast('Email and password required', 'error'); return; }
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true; btn.textContent = 'Signing in...';
+  try {
+    const data = await POST('/auth/login', { email, password });
+    setAuth(data.token, data.user);
+    window.location.href = '/pages/dashboard.html';
+  } catch (err) {
+    toast(err.message, 'error');
+    btn.disabled = false; btn.textContent = 'Sign In →';
+  }
+}
+
+async function doRegister() {
+  const name     = document.getElementById('reg-name').value.trim();
+  const email    = document.getElementById('reg-email').value.trim();
+  const password = document.getElementById('reg-password').value;
+  if (!name || !email || !password) { toast('All fields required', 'error'); return; }
+  if (password.length < 6) { toast('Password must be at least 6 characters', 'error'); return; }
+  const btn = document.getElementById('reg-btn');
+  btn.disabled = true; btn.textContent = 'Creating account...';
+  try {
+    const data = await POST('/auth/register', { name, email, password });
+    setAuth(data.token, data.user);
+    window.location.href = '/pages/dashboard.html';
+  } catch (err) {
+    toast(err.message, 'error');
+    btn.disabled = false; btn.textContent = 'Create Account →';
+  }
+}
+</script>
+</body>
+</html>

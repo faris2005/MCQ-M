@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Results — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container-sm">
+  <div id="result-content">
+    <div class="loading-center"><div class="spinner"></div></div>
+  </div>
+</div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAuth();
+initNav('');
+
+let resultData = null;
+let reviewMode = 'all';
+
+function loadResult() {
+  const raw = sessionStorage.getItem('ep_result');
+  if (!raw) { window.location.href = '/pages/history.html'; return; }
+  resultData = JSON.parse(raw);
+  sessionStorage.removeItem('ep_result');
+  render();
+}
+
+function render() {
+  const { attempt, review, exam, questions } = resultData;
+  const passed = attempt.passed;
+  const pct = attempt.score;
+  const mins = Math.floor(attempt.time_spent_seconds / 60);
+  const secs = attempt.time_spent_seconds % 60;
+
+  // Build review map: qId -> { selected, correct, is_correct }
+  const reviewMap = {};
+  (review || []).forEach(r => { reviewMap[r.question_id] = r; });
+
+  document.getElementById('result-content').innerHTML = `
+    <!-- SCORE CIRCLE -->
+    <div style="text-align:center;margin-bottom:32px;padding-top:8px;">
+      <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:2px;color:var(--text3);margin-bottom:20px;">Exam Complete</div>
+      <div class="result-circle ${passed ? 'pass' : 'fail'}">
+        <div class="result-percent">${pct}%</div>
+        <div class="result-verdict">${passed ? 'PASSED' : 'FAILED'}</div>
+      </div>
+      <div style="font-family:var(--font-head);font-size:24px;font-weight:800;margin-top:18px;">${escHtml(exam.title)}</div>
+      <div style="font-size:13px;color:var(--text2);margin-top:4px;">Pass requirement: ${exam.passing_score}%</div>
+    </div>
+
+    <!-- STAT CARDS -->
+    <div class="grid-4" style="margin-bottom:28px;">
+      <div class="stat-card"><div class="stat-label">Correct</div><div class="stat-value" style="color:var(--green);font-size:24px;">${attempt.correct}</div></div>
+      <div class="stat-card"><div class="stat-label">Wrong</div><div class="stat-value" style="color:var(--red);font-size:24px;">${attempt.total - attempt.correct}</div></div>
+      <div class="stat-card"><div class="stat-label">Total</div><div class="stat-value" style="font-size:24px;">${attempt.total}</div></div>
+      <div class="stat-card"><div class="stat-label">Time</div><div class="stat-value" style="font-size:22px;">${mins}m${secs}s</div></div>
+    </div>
+
+    <!-- REVIEW SECTION -->
+    ${exam.show_results && review ? `
+    <div style="margin-bottom:28px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px;">
+        <h3 style="font-size:16px;font-weight:700;">Answer Review</h3>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="rev-all-btn" onclick="setReview('all')">All (${questions.length})</button>
+          <button class="btn btn-outline btn-sm" id="rev-wrong-btn" onclick="setReview('wrong')">Wrong Only (${attempt.total - attempt.correct})</button>
+        </div>
+      </div>
+      <div id="review-list"></div>
+    </div>` : '<div style="text-align:center;padding:20px;color:var(--text2);font-size:14px;">Results are not shown for this exam type.</div>'}
+
+    <!-- ACTIONS -->
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;padding-bottom:20px;">
+      <a href="/pages/exams.html" class="btn btn-primary btn-lg">Take Another Exam</a>
+      <a href="/pages/history.html" class="btn btn-outline btn-lg">View History</a>
+    </div>`;
+
+  if (exam.show_results && review) {
+    renderReviewList(questions, reviewMap, 'all');
+    document.getElementById('rev-all-btn').className = 'btn btn-primary btn-sm';
+  }
+}
+
+function setReview(mode) {
+  reviewMode = mode;
+  document.getElementById('rev-all-btn').className = mode === 'all' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+  document.getElementById('rev-wrong-btn').className = mode === 'wrong' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+  const { review, questions } = resultData;
+  const reviewMap = {};
+  (review || []).forEach(r => { reviewMap[r.question_id] = r; });
+  renderReviewList(questions, reviewMap, mode);
+}
+
+function renderReviewList(questions, reviewMap, mode) {
+  const list = mode === 'wrong'
+    ? questions.filter(q => { const r = reviewMap[q.id]; return r && !r.is_correct; })
+    : questions;
+
+  if (!list.length) {
+    document.getElementById('review-list').innerHTML = `<div class="empty"><div class="empty-icon">🎉</div><h3>Perfect Score!</h3><p>All questions answered correctly</p></div>`;
+    return;
+  }
+
+  document.getElementById('review-list').innerHTML = list.map((q, idx) => {
+    const r = reviewMap[q.id];
+    const isCorrect = r?.is_correct;
+    const sel = r?.selected;
+    const correctIdx = r?.correct;
+
+    return `<div class="card" style="margin-bottom:14px;">
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--text3);">Q${idx+1}</span>
+        <span class="tag ${isCorrect ? 'tag-green' : 'tag-red'}">${isCorrect ? '✓ Correct' : '✗ Wrong'}</span>
+        ${q.subject ? `<span class="tag tag-accent" style="font-size:11px;">${escHtml(q.subject)}</span>` : ''}
+        ${q.difficulty ? `<span class="tag ${DIFF_TAG[q.difficulty]||'tag-amber'}" style="font-size:11px;">${q.difficulty}</span>` : ''}
+      </div>
+      <p style="font-size:15px;font-weight:500;line-height:1.6;margin-bottom:14px;">${escHtml(q.text)}</p>
+      ${q.image_data ? `<img src="${q.image_data}" class="img-preview" style="max-height:200px;margin-bottom:14px;" />` : ''}
+      <div>${(q.options||[]).map((opt, i) => {
+        let cls = 'option-item';
+        let mark = '';
+        if (i === correctIdx) { cls += ' show-correct'; mark = '<span class="option-mark" style="color:var(--green);">✓</span>'; }
+        else if (sel !== undefined && i === sel && sel !== correctIdx) { cls += ' wrong'; mark = '<span class="option-mark" style="color:var(--red);">✗</span>'; }
+        return `<div class="${cls}" style="cursor:default;"><div class="option-letter">${LETTERS[i]}</div><div class="option-text">${escHtml(opt.text||opt)}</div>${mark}</div>`;
+      }).join('')}</div>
+      ${r === undefined ? '<div style="margin-top:10px;font-size:13px;color:var(--text3);">⚠ Not answered</div>' : ''}
+      ${q.explanation ? `<div class="explanation-box"><div class="explanation-label">Explanation</div>${escHtml(q.explanation)}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+loadResult();
+</script>
+</body>
+</html>

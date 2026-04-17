@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Exams — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container">
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <h2>Exams & Quizzes</h2>
+      <p>Choose an exam to start · Timed, graded, or practice modes</p>
+    </div>
+    <div id="admin-create-btn" style="display:none;">
+      <button class="btn btn-primary" onclick="openCreateExam()">+ Create Exam</button>
+    </div>
+  </div>
+
+  <!-- FILTERS -->
+  <div style="display:flex;gap:10px;margin-bottom:22px;flex-wrap:wrap;align-items:center;">
+    <div class="search-bar" style="flex:1;min-width:200px;">
+      <span class="search-icon">🔍</span>
+      <input type="search" id="filter-search" placeholder="Search exams..." oninput="filterExams()" />
+    </div>
+    <select id="filter-type" style="width:150px;" onchange="filterExams()">
+      <option value="">All Types</option>
+      <option value="exam">Exam</option>
+      <option value="quiz">Quiz</option>
+      <option value="practice">Practice</option>
+    </select>
+    <select id="filter-subject" style="width:160px;" onchange="filterExams()">
+      <option value="">All Subjects</option>
+    </select>
+  </div>
+
+  <div id="exams-grid" class="grid-2">
+    <div class="loading-center" style="grid-column:1/-1;"><div class="spinner"></div></div>
+  </div>
+</div>
+</div>
+
+<!-- START EXAM MODAL -->
+<div class="modal-overlay" id="modal-start">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="start-title">Start Exam</h3>
+      <button class="close-btn" onclick="closeModal('modal-start')">✕</button>
+    </div>
+    <div class="modal-body" id="start-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-start')">Cancel</button>
+      <button class="btn btn-primary btn-lg" id="start-btn" onclick="startExam()">Start Now →</button>
+    </div>
+  </div>
+</div>
+
+<!-- CREATE/EDIT EXAM MODAL (admin) -->
+<div class="modal-overlay" id="modal-exam">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="exam-modal-title">Create Exam</h3>
+      <button class="close-btn" onclick="closeModal('modal-exam')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="input-row">
+        <div class="form-group">
+          <label>Title *</label>
+          <input type="text" id="ex-title" placeholder="e.g. Midterm Mathematics" />
+        </div>
+        <div class="form-group">
+          <label>Type</label>
+          <select id="ex-type">
+            <option value="exam">Exam (Timed + Graded)</option>
+            <option value="quiz">Quiz (Timed + Review)</option>
+            <option value="practice">Practice (No Timer)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea id="ex-desc" rows="2" placeholder="Brief description..."></textarea>
+      </div>
+      <div class="input-row">
+        <div class="form-group">
+          <label>Subject</label>
+          <input type="text" id="ex-subject" placeholder="e.g. Mathematics" />
+        </div>
+        <div class="form-group">
+          <label>Passing Score (%)</label>
+          <input type="number" id="ex-pass" value="60" min="1" max="100" />
+        </div>
+      </div>
+      <div class="input-row">
+        <div class="form-group">
+          <label>Duration (minutes, 0 = no limit)</label>
+          <input type="number" id="ex-duration" value="30" min="0" max="360" />
+        </div>
+        <div class="form-group">
+          <label>Max Attempts (0 = unlimited)</label>
+          <input type="number" id="ex-attempts" value="0" min="0" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Select Questions</label>
+        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <div class="search-bar" style="flex:1;min-width:160px;">
+            <span class="search-icon">🔍</span>
+            <input type="search" id="q-pick-search" placeholder="Search questions..." oninput="filterQPicker()" />
+          </div>
+          <select id="q-pick-subject" style="width:150px;" onchange="filterQPicker()">
+            <option value="">All Subjects</option>
+          </select>
+          <button class="btn btn-outline btn-sm" onclick="selectAllQs()">All</button>
+          <button class="btn btn-outline btn-sm" onclick="clearAllQs()">None</button>
+        </div>
+        <div id="q-picker" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius2);padding:6px;"></div>
+        <div style="font-size:12px;color:var(--text2);margin-top:7px;" id="q-count-label">0 selected</div>
+      </div>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="ex-shuffle" checked /> <span>Shuffle questions</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input type="checkbox" id="ex-show-results" checked /> <span>Show results after submit</span>
+        </label>
+      </div>
+      <input type="hidden" id="ex-editing-id" />
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-exam')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveExam()">Save Exam</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+const user = requireAuth();
+let allExams = [], allQuestions = [], pendingExamId = null;
+
+if (user) {
+  initNav('exams');
+  if (user.role === 'admin') document.getElementById('admin-create-btn').style.display = 'block';
+  loadPage();
+}
+
+async function loadPage() {
+  try {
+    const [examsData, qData] = await Promise.all([
+      GET('/exams'),
+      user.role === 'admin' ? GET('/questions?limit=500') : Promise.resolve({ questions: [] })
+    ]);
+    allExams = examsData.exams || [];
+    allQuestions = qData.questions || [];
+
+    // Populate subject filter
+    const subjects = [...new Set(allExams.map(e => e.subject).filter(Boolean))];
+    document.getElementById('filter-subject').innerHTML = '<option value="">All Subjects</option>' +
+      subjects.map(s => `<option>${escHtml(s)}</option>`).join('');
+
+    // Populate q-picker subject filter
+    if (user.role === 'admin') {
+      const qSubjects = [...new Set(allQuestions.map(q => q.subject).filter(Boolean))];
+      document.getElementById('q-pick-subject').innerHTML = '<option value="">All Subjects</option>' +
+        qSubjects.map(s => `<option>${escHtml(s)}</option>`).join('');
+    }
+
+    renderExams(allExams);
+  } catch (err) {
+    document.getElementById('exams-grid').innerHTML = `<div class="empty" style="grid-column:1/-1;"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+
+function filterExams() {
+  const q = document.getElementById('filter-search').value.toLowerCase();
+  const type = document.getElementById('filter-type').value;
+  const subject = document.getElementById('filter-subject').value;
+  let list = allExams;
+  if (q) list = list.filter(e => e.title.toLowerCase().includes(q) || (e.description||'').toLowerCase().includes(q));
+  if (type) list = list.filter(e => e.type === type);
+  if (subject) list = list.filter(e => e.subject === subject);
+  renderExams(list);
+}
+
+function renderExams(list) {
+  const grid = document.getElementById('exams-grid');
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1;"><div class="empty-icon">🗂️</div><h3>No exams found</h3><p>Try changing your filters</p></div>`;
+    return;
+  }
+  grid.innerHTML = list.map(e => {
+    const canTake = !e.max_attempts || e.my_attempts < e.max_attempts;
+    return `<div class="exam-card" onclick="openStart('${e.id}')">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:12px;">
+        <span class="tag ${TYPE_TAG[e.type]||'tag-accent'}">${e.type.toUpperCase()}</span>
+        ${e.my_best !== null ? `<span class="tag tag-accent">Best: ${e.my_best}%</span>` : ''}
+      </div>
+      <h3 style="font-size:17px;font-weight:700;margin-bottom:6px;color:var(--text);">${escHtml(e.title)}</h3>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.4;">${escHtml(e.description||'')}</p>
+      <div style="display:flex;gap:16px;font-size:13px;color:var(--text3);margin-bottom:16px;flex-wrap:wrap;">
+        <span>📚 ${e.question_count} questions</span>
+        <span>⏱ ${fmtDuration(e.duration_minutes)}</span>
+        <span>🎯 Pass: ${e.passing_score}%</span>
+        ${e.subject ? `<span>📖 ${escHtml(e.subject)}</span>` : ''}
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span style="font-size:12px;color:var(--text3);">${e.my_attempts} attempt${e.my_attempts!==1?'s':''} ${e.max_attempts ? `/ ${e.max_attempts}` : ''}</span>
+        ${canTake
+          ? `<button class="btn btn-primary btn-sm">Start →</button>`
+          : `<span class="tag tag-red">Max attempts reached</span>`}
+      </div>
+      ${user.role === 'admin' ? `
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;gap:8px;" onclick="event.stopPropagation()">
+          <button class="btn btn-outline btn-sm" onclick="editExam('${e.id}')">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteExam('${e.id}', event)">Delete</button>
+        </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function openStart(id) {
+  const exam = allExams.find(e => e.id === id);
+  if (!exam) return;
+  const canTake = !exam.max_attempts || exam.my_attempts < exam.max_attempts;
+  if (!canTake) { toast('Maximum attempts reached', 'error'); return; }
+  pendingExamId = id;
+  document.getElementById('start-title').textContent = exam.title;
+  document.getElementById('start-body').innerHTML = `
+    <div class="grid-2" style="margin-bottom:16px;">
+      <div class="stat-card"><div class="stat-label">Questions</div><div class="stat-value" style="font-size:24px;">${exam.question_count}</div></div>
+      <div class="stat-card"><div class="stat-label">Duration</div><div class="stat-value" style="font-size:24px;">${exam.duration_minutes ? exam.duration_minutes+'min' : '∞'}</div></div>
+      <div class="stat-card"><div class="stat-label">Pass Score</div><div class="stat-value" style="font-size:24px;">${exam.passing_score}%</div></div>
+      <div class="stat-card"><div class="stat-label">Your Attempts</div><div class="stat-value" style="font-size:24px;">${exam.my_attempts}${exam.max_attempts?'/'+exam.max_attempts:''}</div></div>
+    </div>
+    <div style="padding:12px;background:var(--bg3);border-radius:var(--radius2);font-size:13px;color:var(--text2);line-height:1.7;">
+      ${exam.type==='exam' ? '⚠️ <strong>Exam Mode</strong> — Timer is running. You will be graded.' :
+        exam.type==='quiz' ? '📝 <strong>Quiz Mode</strong> — Timed with answer review.' :
+        '🎮 <strong>Practice Mode</strong> — No timer. Learn at your pace.'}
+      ${exam.shuffle_questions ? '<br>🔀 Questions will be randomized.' : ''}
+    </div>`;
+  openModal('modal-start');
+}
+
+async function startExam() {
+  if (!pendingExamId) return;
+  window.location.href = `/pages/exam-take.html?id=${pendingExamId}`;
+}
+
+// ===== ADMIN: Create/Edit Exam =====
+let allQsForPicker = [];
+
+function openCreateExam() {
+  document.getElementById('exam-modal-title').textContent = 'Create Exam';
+  document.getElementById('ex-title').value = '';
+  document.getElementById('ex-type').value = 'exam';
+  document.getElementById('ex-desc').value = '';
+  document.getElementById('ex-subject').value = '';
+  document.getElementById('ex-pass').value = 60;
+  document.getElementById('ex-duration').value = 30;
+  document.getElementById('ex-attempts').value = 0;
+  document.getElementById('ex-shuffle').checked = true;
+  document.getElementById('ex-show-results').checked = true;
+  document.getElementById('ex-editing-id').value = '';
+  allQsForPicker = allQuestions;
+  renderQPicker(allQuestions, []);
+  openModal('modal-exam');
+}
+
+async function editExam(id) {
+  try {
+    const data = await GET(`/exams/${id}/admin`);
+    const exam = data.exam;
+    document.getElementById('exam-modal-title').textContent = 'Edit Exam';
+    document.getElementById('ex-title').value = exam.title;
+    document.getElementById('ex-type').value = exam.type;
+    document.getElementById('ex-desc').value = exam.description || '';
+    document.getElementById('ex-subject').value = exam.subject_name || '';
+    document.getElementById('ex-pass').value = exam.passing_score;
+    document.getElementById('ex-duration').value = exam.duration_minutes;
+    document.getElementById('ex-attempts').value = exam.max_attempts;
+    document.getElementById('ex-shuffle').checked = exam.shuffle_questions;
+    document.getElementById('ex-show-results').checked = exam.show_results;
+    document.getElementById('ex-editing-id').value = id;
+    allQsForPicker = allQuestions;
+    const selectedIds = (exam.questions || []).map(q => q.id);
+    renderQPicker(allQuestions, selectedIds);
+    openModal('modal-exam');
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function renderQPicker(qs, selected) {
+  const cont = document.getElementById('q-picker');
+  cont.innerHTML = qs.map(q => `
+    <label style="display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:6px;cursor:pointer;" onmouseover="this.style.background='var(--bg3)'" onmouseout="this.style.background=''">
+      <input type="checkbox" value="${q.id}" ${selected.includes(q.id)?'checked':''} onchange="updateQCount()" style="margin-top:2px;" />
+      <span style="font-size:13px;line-height:1.4;">${escHtml(q.text.length>90 ? q.text.slice(0,90)+'…' : q.text)} <span style="color:var(--text3);">[${escHtml(q.subject||'')}]</span></span>
+    </label>`).join('') || '<div style="text-align:center;padding:20px;color:var(--text3);">No questions found</div>';
+  updateQCount();
+}
+
+function filterQPicker() {
+  const q = document.getElementById('q-pick-search').value.toLowerCase();
+  const subj = document.getElementById('q-pick-subject').value;
+  let qs = allQuestions;
+  if (q) qs = qs.filter(x => x.text.toLowerCase().includes(q));
+  if (subj) qs = qs.filter(x => x.subject === subj);
+  const checked = [...document.querySelectorAll('#q-picker input:checked')].map(c => c.value);
+  renderQPicker(qs, checked);
+}
+
+function updateQCount() {
+  const n = document.querySelectorAll('#q-picker input:checked').length;
+  document.getElementById('q-count-label').textContent = n + ' question' + (n !== 1 ? 's' : '') + ' selected';
+}
+
+function selectAllQs() { document.querySelectorAll('#q-picker input[type=checkbox]').forEach(c => c.checked = true); updateQCount(); }
+function clearAllQs() { document.querySelectorAll('#q-picker input[type=checkbox]').forEach(c => c.checked = false); updateQCount(); }
+
+async function saveExam() {
+  const title = document.getElementById('ex-title').value.trim();
+  if (!title) { toast('Title required', 'error'); return; }
+  const question_ids = [...document.querySelectorAll('#q-picker input:checked')].map(c => c.value);
+  if (!question_ids.length) { toast('Select at least 1 question', 'error'); return; }
+
+  const payload = {
+    title, question_ids,
+    description: document.getElementById('ex-desc').value.trim(),
+    type: document.getElementById('ex-type').value,
+    subject: document.getElementById('ex-subject').value.trim(),
+    passing_score: parseInt(document.getElementById('ex-pass').value) || 60,
+    duration_minutes: parseInt(document.getElementById('ex-duration').value) || 0,
+    max_attempts: parseInt(document.getElementById('ex-attempts').value) || 0,
+    shuffle_questions: document.getElementById('ex-shuffle').checked,
+    show_results: document.getElementById('ex-show-results').checked,
+  };
+
+  const editId = document.getElementById('ex-editing-id').value;
+  try {
+    if (editId) await PUT(`/exams/${editId}`, payload);
+    else await POST('/exams', payload);
+    closeModal('modal-exam');
+    toast(editId ? 'Exam updated!' : 'Exam created!', 'success');
+    await loadPage();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function deleteExam(id, event) {
+  event.stopPropagation();
+  if (!confirm('Delete this exam? All attempts will be lost.')) return;
+  try {
+    await DEL(`/exams/${id}`);
+    toast('Exam deleted', 'success');
+    await loadPage();
+  } catch (err) { toast(err.message, 'error'); }
+}
+</script>
+</body>
+</html>

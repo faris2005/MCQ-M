@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container" id="dash-content">
+  <div class="loading-center"><div class="spinner"></div></div>
+</div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+const user = requireAuth();
+if (user) {
+  initNav('dashboard');
+  loadDashboard();
+}
+
+async function loadDashboard() {
+  const isAdmin = user.role === 'admin';
+  try {
+    const [attemptsData, examsData] = await Promise.all([
+      GET('/attempts'),
+      GET('/exams')
+    ]);
+    const attempts = attemptsData.attempts || [];
+    const exams = examsData.exams || [];
+
+    let adminStats = '';
+    if (isAdmin) {
+      try {
+        const stats = await GET('/users/stats');
+        adminStats = `
+          <div class="grid-4" style="margin-bottom:24px;">
+            <div class="stat-card"><div class="stat-label">Students</div><div class="stat-value">${stats.total_students}</div></div>
+            <div class="stat-card"><div class="stat-label">Questions</div><div class="stat-value">${stats.total_questions}</div></div>
+            <div class="stat-card"><div class="stat-label">Exams</div><div class="stat-value">${stats.total_exams}</div></div>
+            <div class="stat-card"><div class="stat-label">Pass Rate</div><div class="stat-value" style="color:var(--green)">${stats.pass_rate}%</div></div>
+          </div>`;
+      } catch {}
+    }
+
+    const total = attempts.length;
+    const passed = attempts.filter(a => a.passed).length;
+    const avgScore = total ? Math.round(attempts.reduce((s, a) => s + a.score, 0) / total) : 0;
+
+    document.getElementById('dash-content').innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;flex-wrap:wrap;gap:12px;">
+        <div>
+          <h1 style="font-size:26px;font-weight:800;margin-bottom:4px;">Welcome back, ${escHtml(user.name.split(' ')[0])}!</h1>
+          <p style="color:var(--text2);font-size:14px;">${new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}</p>
+        </div>
+        <a href="/pages/exams.html" class="btn btn-primary">Browse Exams →</a>
+      </div>
+
+      ${adminStats}
+
+      <div class="grid-4" style="margin-bottom:28px;">
+        <div class="stat-card"><div class="stat-label">Total Attempts</div><div class="stat-value">${total}</div></div>
+        <div class="stat-card"><div class="stat-label">Passed</div><div class="stat-value" style="color:var(--green)">${passed}</div></div>
+        <div class="stat-card"><div class="stat-label">Failed</div><div class="stat-value" style="color:var(--red)">${total - passed}</div></div>
+        <div class="stat-card"><div class="stat-label">Avg Score</div><div class="stat-value" style="color:var(--accent2)">${avgScore}%</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <h3 style="font-size:15px;font-weight:700;margin-bottom:14px;">Recent Results</h3>
+          ${attempts.slice(0, 5).map(a => `
+            <div class="card" style="margin-bottom:10px;padding:14px;display:flex;align-items:center;justify-content:space-between;">
+              <div>
+                <div style="font-weight:600;font-size:14px;">${escHtml(a.exam_title)}</div>
+                <div style="font-size:12px;color:var(--text3);">${fmtDate(a.submitted_at)} · ${fmtTime(a.time_spent_seconds)}</div>
+              </div>
+              <div style="text-align:right;">
+                <div style="font-family:var(--font-head);font-size:20px;font-weight:800;color:${a.passed?'var(--green)':'var(--red)'};">${a.score}%</div>
+                <span class="tag ${a.passed?'tag-green':'tag-red'}">${a.passed?'PASS':'FAIL'}</span>
+              </div>
+            </div>`).join('') || '<div class="empty"><div class="empty-icon">📝</div><h3>No attempts yet</h3><p>Take an exam to see results</p></div>'}
+        </div>
+        <div>
+          <h3 style="font-size:15px;font-weight:700;margin-bottom:14px;">Available Exams</h3>
+          ${exams.slice(0, 5).map(e => `
+            <a href="/pages/exams.html" class="card card-hover" style="margin-bottom:10px;padding:14px;display:flex;align-items:center;justify-content:space-between;text-decoration:none;">
+              <div>
+                <div style="font-weight:600;font-size:14px;color:var(--text);">${escHtml(e.title)}</div>
+                <div style="font-size:12px;color:var(--text3);">${e.question_count} questions · ${fmtDuration(e.duration_minutes)}</div>
+              </div>
+              <span class="tag ${TYPE_TAG[e.type]||'tag-accent'}">${e.type}</span>
+            </a>`).join('') || '<div class="empty"><div class="empty-icon">📚</div><h3>No exams available</h3></div>'}
+        </div>
+      </div>`;
+  } catch (err) {
+    document.getElementById('dash-content').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><h3>Could not load dashboard</h3><p>${err.message}</p></div>`;
+  }
+}
+</script>
+</body>
+</html>

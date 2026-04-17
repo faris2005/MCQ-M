@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Questions — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container">
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <h2>Question Bank</h2>
+      <p id="q-count-desc">Loading...</p>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn btn-outline" onclick="openImport()">↑ Import</button>
+      <button class="btn btn-outline" onclick="exportQs()">↓ Export</button>
+      <button class="btn btn-primary" onclick="openAddQ()">+ Add Question</button>
+    </div>
+  </div>
+
+  <!-- FILTERS -->
+  <div style="display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap;">
+    <div class="search-bar" style="flex:1;min-width:180px;">
+      <span class="search-icon">🔍</span>
+      <input type="search" id="q-search" placeholder="Search questions..." oninput="filterQs()" />
+    </div>
+    <select id="q-subj-filter" style="width:160px;" onchange="filterQs()">
+      <option value="">All Subjects</option>
+    </select>
+    <select id="q-diff-filter" style="width:140px;" onchange="filterQs()">
+      <option value="">All Difficulty</option>
+      <option value="easy">Easy</option>
+      <option value="medium">Medium</option>
+      <option value="hard">Hard</option>
+    </select>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <table class="data-table" id="q-table">
+      <thead>
+        <tr>
+          <th style="width:44px;">#</th>
+          <th>Question</th>
+          <th style="width:120px;">Subject</th>
+          <th style="width:90px;">Difficulty</th>
+          <th style="width:60px;">Image</th>
+          <th style="width:120px;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="q-tbody"><tr><td colspan="6"><div class="loading-center"><div class="spinner"></div></div></td></tr></tbody>
+    </table>
+  </div>
+  <div id="q-pagination" style="display:flex;justify-content:center;gap:8px;margin-top:16px;"></div>
+
+</div>
+</div>
+
+<!-- ADD / EDIT QUESTION MODAL -->
+<div class="modal-overlay" id="modal-q">
+  <div class="modal modal-lg">
+    <div class="modal-header">
+      <h3 id="q-modal-title">Add Question</h3>
+      <button class="close-btn" onclick="closeModal('modal-q')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Question Text *</label>
+        <textarea id="q-text" rows="3" placeholder="Enter question..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Question Image (optional)</label>
+        <input type="file" id="q-img-file" accept="image/*" onchange="previewImg()" />
+        <img id="q-img-preview" src="" class="img-preview" style="display:none;" />
+        <button class="btn btn-ghost btn-sm" id="q-img-remove" style="display:none;color:var(--red);margin-top:6px;" onclick="removeImg()">Remove Image</button>
+        <input type="hidden" id="q-img-data" />
+      </div>
+      <div class="input-row">
+        <div class="form-group">
+          <label>Subject *</label>
+          <input type="text" id="q-subject" placeholder="e.g. Mathematics" list="subj-datalist" />
+          <datalist id="subj-datalist"></datalist>
+        </div>
+        <div class="form-group">
+          <label>Difficulty</label>
+          <select id="q-diff">
+            <option value="easy">Easy</option>
+            <option value="medium" selected>Medium</option>
+            <option value="hard">Hard</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Answer Options * <span style="font-size:11px;color:var(--text3);">(click radio = correct answer)</span></label>
+        <div id="opt-rows"></div>
+        <button class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="addOptRow()">+ Add Option</button>
+      </div>
+      <div class="form-group">
+        <label>Explanation (shown after answer in practice/review)</label>
+        <textarea id="q-explanation" rows="2" placeholder="Optional explanation..."></textarea>
+      </div>
+      <input type="hidden" id="q-editing-id" />
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-q')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveQ()">Save Question</button>
+    </div>
+  </div>
+</div>
+
+<!-- IMPORT MODAL -->
+<div class="modal-overlay" id="modal-import">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Import Questions</h3>
+      <button class="close-btn" onclick="closeModal('modal-import')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchImport('json')">JSON File</button>
+        <button class="tab-btn" onclick="switchImport('text')">Paste Text</button>
+      </div>
+      <div id="imp-json">
+        <div class="file-drop" onclick="document.getElementById('imp-file').click()">
+          <div style="font-size:36px;margin-bottom:10px;">📁</div>
+          <div style="font-weight:600;margin-bottom:6px;">Drop JSON file here or click to browse</div>
+          <div style="font-size:13px;color:var(--text3);">Max 500 questions per import</div>
+          <input type="file" id="imp-file" accept=".json" style="display:none;" onchange="importJSON()" />
+        </div>
+        <div style="margin-top:14px;background:var(--bg3);border-radius:var(--radius2);padding:14px;font-size:12px;color:var(--text3);">
+          <strong style="color:var(--text2);">Expected JSON format:</strong><br>
+          <code style="color:var(--accent2);">[{"text":"Q?","options":["A","B","C","D"],"correct":0,"subject":"Math","difficulty":"medium","explanation":"..."}]</code>
+        </div>
+      </div>
+      <div id="imp-text" style="display:none;">
+        <div class="form-group">
+          <label>Format: Question | A | B | C | D | CorrectIndex(0-based) | Subject</label>
+          <textarea id="imp-text-area" rows="8" placeholder="What is 2+2? | 3 | 4 | 5 | 6 | 1 | Math&#10;Capital of Egypt? | Cairo | Paris | London | Berlin | 0 | Geography"></textarea>
+        </div>
+        <button class="btn btn-primary" onclick="importText()">Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAdmin();
+initNav('questions');
+
+let allQs = [], filteredQs = [], page = 1;
+const PER_PAGE = 30;
+
+async function loadQs() {
+  try {
+    const data = await GET('/questions?limit=500');
+    allQs = data.questions || [];
+    const subjects = [...new Set(allQs.map(q => q.subject).filter(Boolean))];
+    document.getElementById('q-subj-filter').innerHTML = '<option value="">All Subjects</option>' + subjects.map(s => `<option>${escHtml(s)}</option>`).join('');
+    document.getElementById('subj-datalist').innerHTML = subjects.map(s => `<option value="${escHtml(s)}">`).join('');
+    document.getElementById('q-count-desc').textContent = `${allQs.length} questions in bank`;
+    filterQs();
+  } catch (err) {
+    document.getElementById('q-tbody').innerHTML = `<tr><td colspan="6"><div class="empty"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div></td></tr>`;
+  }
+}
+
+function filterQs() {
+  const q = document.getElementById('q-search').value.toLowerCase();
+  const subj = document.getElementById('q-subj-filter').value;
+  const diff = document.getElementById('q-diff-filter').value;
+  filteredQs = allQs;
+  if (q) filteredQs = filteredQs.filter(x => x.text.toLowerCase().includes(q));
+  if (subj) filteredQs = filteredQs.filter(x => x.subject === subj);
+  if (diff) filteredQs = filteredQs.filter(x => x.difficulty === diff);
+  page = 1;
+  renderTable();
+}
+
+function renderTable() {
+  const start = (page - 1) * PER_PAGE;
+  const slice = filteredQs.slice(start, start + PER_PAGE);
+
+  document.getElementById('q-tbody').innerHTML = slice.map((q, i) => `
+    <tr>
+      <td style="color:var(--text3);">${start + i + 1}</td>
+      <td style="max-width:380px;">
+        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px;" title="${escHtml(q.text)}">${escHtml(q.text)}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:3px;">${(q.options||[]).length} options</div>
+      </td>
+      <td><span class="tag tag-accent" style="font-size:11px;">${escHtml(q.subject||'—')}</span></td>
+      <td><span class="tag ${DIFF_TAG[q.difficulty]||'tag-amber'}" style="font-size:11px;">${q.difficulty||'—'}</span></td>
+      <td style="text-align:center;">${q.image_data ? '🖼️' : '—'}</td>
+      <td><div class="table-actions">
+        <button class="btn btn-outline btn-sm" onclick="openEditQ('${q.id}')">Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteQ('${q.id}')">Del</button>
+      </div></td>
+    </tr>`).join('') || `<tr><td colspan="6"><div class="empty"><div class="empty-icon">❓</div><h3>No questions found</h3></div></td></tr>`;
+
+  // Pagination
+  const totalPages = Math.ceil(filteredQs.length / PER_PAGE);
+  const pag = document.getElementById('q-pagination');
+  if (totalPages <= 1) { pag.innerHTML = ''; return; }
+  pag.innerHTML = Array.from({ length: totalPages }, (_, i) =>
+    `<button class="btn ${i+1===page?'btn-primary':'btn-outline'} btn-sm" onclick="goPage(${i+1})">${i+1}</button>`
+  ).join('');
+}
+
+function goPage(p) { page = p; renderTable(); window.scrollTo(0,0); }
+
+// ===== ADD / EDIT =====
+function openAddQ() {
+  document.getElementById('q-modal-title').textContent = 'Add Question';
+  document.getElementById('q-text').value = '';
+  document.getElementById('q-subject').value = '';
+  document.getElementById('q-diff').value = 'medium';
+  document.getElementById('q-explanation').value = '';
+  document.getElementById('q-img-data').value = '';
+  document.getElementById('q-img-preview').style.display = 'none';
+  document.getElementById('q-img-remove').style.display = 'none';
+  document.getElementById('q-editing-id').value = '';
+  initOptRows(['', '', '', ''], 0);
+  openModal('modal-q');
+}
+
+async function openEditQ(id) {
+  const q = allQs.find(x => x.id === id);
+  if (!q) return;
+  document.getElementById('q-modal-title').textContent = 'Edit Question';
+  document.getElementById('q-text').value = q.text;
+  document.getElementById('q-subject').value = q.subject || '';
+  document.getElementById('q-diff').value = q.difficulty;
+  document.getElementById('q-explanation').value = q.explanation || '';
+  document.getElementById('q-editing-id').value = id;
+  const imgData = q.image_data || '';
+  document.getElementById('q-img-data').value = imgData;
+  if (imgData) {
+    document.getElementById('q-img-preview').src = imgData;
+    document.getElementById('q-img-preview').style.display = 'block';
+    document.getElementById('q-img-remove').style.display = 'inline-flex';
+  } else {
+    document.getElementById('q-img-preview').style.display = 'none';
+    document.getElementById('q-img-remove').style.display = 'none';
+  }
+  const opts = (q.options || []).map(o => o.text || o);
+  const correctIdx = (q.options || []).findIndex(o => o.is_correct);
+  initOptRows(opts, correctIdx >= 0 ? correctIdx : 0);
+  openModal('modal-q');
+}
+
+function initOptRows(opts, correctIdx) {
+  document.getElementById('opt-rows').innerHTML = '';
+  opts.forEach((v, i) => addOptRow(v, i === correctIdx));
+}
+
+function addOptRow(val = '', isCorrect = false) {
+  const rows = document.getElementById('opt-rows');
+  const idx = rows.children.length;
+  const row = document.createElement('div');
+  row.className = 'opt-row';
+  row.innerHTML = `
+    <span class="opt-letter">${LETTERS[idx]}</span>
+    <input type="text" placeholder="Option ${LETTERS[idx]}" value="${escHtml(val)}" />
+    <input type="radio" name="correct-opt" class="opt-correct-radio" title="Mark as correct" ${isCorrect ? 'checked' : ''} />
+    <button class="btn btn-ghost btn-sm" style="color:var(--red);padding:4px 8px;" onclick="this.parentElement.remove();renumberOpts()">✕</button>`;
+  rows.appendChild(row);
+}
+
+function renumberOpts() {
+  document.querySelectorAll('#opt-rows .opt-letter').forEach((el, i) => el.textContent = LETTERS[i]);
+  document.querySelectorAll('#opt-rows input[type=text]').forEach((el, i) => el.placeholder = `Option ${LETTERS[i]}`);
+}
+
+function previewImg() {
+  const file = document.getElementById('q-img-file').files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('q-img-data').value = e.target.result;
+    document.getElementById('q-img-preview').src = e.target.result;
+    document.getElementById('q-img-preview').style.display = 'block';
+    document.getElementById('q-img-remove').style.display = 'inline-flex';
+  };
+  reader.readAsDataURL(file);
+}
+
+function removeImg() {
+  document.getElementById('q-img-data').value = '';
+  document.getElementById('q-img-preview').style.display = 'none';
+  document.getElementById('q-img-remove').style.display = 'none';
+  document.getElementById('q-img-file').value = '';
+}
+
+async function saveQ() {
+  const text = document.getElementById('q-text').value.trim();
+  const subject = document.getElementById('q-subject').value.trim();
+  const rows = document.getElementById('opt-rows').children;
+  const options = [...rows].map(r => r.querySelector('input[type=text]').value.trim());
+  const radios = document.querySelectorAll('#opt-rows .opt-correct-radio');
+  let correct = [...radios].findIndex(r => r.checked);
+
+  if (!text) { toast('Question text required', 'error'); return; }
+  if (!subject) { toast('Subject required', 'error'); return; }
+  if (options.filter(Boolean).length < 2) { toast('At least 2 options required', 'error'); return; }
+  if (correct < 0) { toast('Select the correct answer', 'error'); return; }
+
+  const payload = {
+    text, subject, options,
+    correct,
+    difficulty: document.getElementById('q-diff').value,
+    explanation: document.getElementById('q-explanation').value.trim(),
+    image_data: document.getElementById('q-img-data').value || null
+  };
+
+  const editId = document.getElementById('q-editing-id').value;
+  try {
+    if (editId) await PUT(`/questions/${editId}`, payload);
+    else await POST('/questions', payload);
+    closeModal('modal-q');
+    toast(editId ? 'Question updated!' : 'Question added!', 'success');
+    await loadQs();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function deleteQ(id) {
+  if (!confirm('Delete this question? It will be removed from all exams.')) return;
+  try {
+    await DEL(`/questions/${id}`);
+    toast('Question deleted', 'success');
+    await loadQs();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+// ===== IMPORT =====
+function openImport() { openModal('modal-import'); }
+
+function switchImport(tab) {
+  document.getElementById('imp-json').style.display = tab === 'json' ? 'block' : 'none';
+  document.getElementById('imp-text').style.display = tab === 'text' ? 'block' : 'none';
+  document.querySelectorAll('#modal-import .tab-btn').forEach((b, i) => b.classList.toggle('active', (i===0&&tab==='json')||(i===1&&tab==='text')));
+}
+
+async function importJSON() {
+  const file = document.getElementById('imp-file').files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async e => {
+    try {
+      const questions = JSON.parse(e.target.result);
+      const data = await POST('/questions/import/bulk', { questions });
+      closeModal('modal-import');
+      toast(`Imported ${data.imported} questions!`, 'success');
+      await loadQs();
+    } catch (err) { toast(err.message || 'Invalid JSON', 'error'); }
+  };
+  reader.readAsText(file);
+}
+
+async function importText() {
+  const lines = document.getElementById('imp-text-area').value.trim().split('\n').filter(l => l.trim());
+  const questions = lines.map(line => {
+    const parts = line.split('|').map(p => p.trim());
+    if (parts.length < 6) return null;
+    return {
+      text: parts[0],
+      options: parts.slice(1, 5),
+      correct: parseInt(parts[5]) || 0,
+      subject: parts[6] || 'General',
+      difficulty: 'medium'
+    };
+  }).filter(Boolean);
+
+  if (!questions.length) { toast('No valid questions found', 'error'); return; }
+  try {
+    const data = await POST('/questions/import/bulk', { questions });
+    closeModal('modal-import');
+    toast(`Imported ${data.imported} questions!`, 'success');
+    await loadQs();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+function exportQs() {
+  const exportData = filteredQs.map(q => ({
+    text: q.text,
+    options: (q.options||[]).map(o => o.text||o),
+    correct: (q.options||[]).findIndex(o => o.is_correct),
+    subject: q.subject,
+    difficulty: q.difficulty,
+    explanation: q.explanation
+  }));
+  const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'questions-export.json';
+  a.click();
+  toast(`Exported ${exportData.length} questions`, 'success');
+}
+
+loadQs();
+</script>
+</body>
+</html>

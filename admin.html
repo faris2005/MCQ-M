@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container">
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <h2>Admin Panel</h2>
+      <p>Platform settings, users, and statistics</p>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('stats')">📊 Stats</button>
+    <button class="tab-btn" onclick="switchTab('users')">👥 Users</button>
+    <button class="tab-btn" onclick="switchTab('settings')">⚙️ Settings</button>
+  </div>
+
+  <!-- STATS -->
+  <div id="tab-stats">
+    <div class="grid-4" id="admin-stats" style="margin-bottom:28px;">
+      <div class="loading-center" style="grid-column:1/-1;"><div class="spinner"></div></div>
+    </div>
+    <h3 style="font-size:15px;font-weight:700;margin-bottom:14px;">Recent Attempts (All Users)</h3>
+    <div id="recent-attempts"><div class="loading-center"><div class="spinner"></div></div></div>
+  </div>
+
+  <!-- USERS -->
+  <div id="tab-users" style="display:none;">
+    <div id="users-table"><div class="loading-center"><div class="spinner"></div></div></div>
+  </div>
+
+  <!-- SETTINGS -->
+  <div id="tab-settings" style="display:none;">
+    <div class="card" style="max-width:600px;">
+      <div style="font-size:15px;font-weight:700;margin-bottom:20px;">Platform Settings</div>
+
+      <div class="form-group">
+        <label>Platform Name</label>
+        <input type="text" id="set-platform-name" placeholder="ExamPro" />
+        <div class="field-hint">Shown in emails and the site header</div>
+      </div>
+
+      <div style="margin-bottom:18px;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;padding-top:8px;border-top:1px solid var(--border);">Email Notifications</div>
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-bottom:14px;">
+          <input type="checkbox" id="set-email-notify" />
+          <span>Send result email to students after exam submission</span>
+        </label>
+        <div class="form-group">
+          <label>SMTP Host</label>
+          <input type="text" id="set-smtp-host" placeholder="smtp.gmail.com" />
+        </div>
+        <div class="input-row">
+          <div class="form-group">
+            <label>SMTP Port</label>
+            <input type="number" id="set-smtp-port" placeholder="587" />
+          </div>
+          <div class="form-group">
+            <label>SMTP User</label>
+            <input type="text" id="set-smtp-user" placeholder="your@gmail.com" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label>SMTP Password / App Password</label>
+          <input type="password" id="set-smtp-pass" placeholder="••••••••" />
+          <div class="field-hint">Use an App Password for Gmail (not your account password)</div>
+        </div>
+        <div class="form-group">
+          <label>From Email</label>
+          <input type="email" id="set-email-from" placeholder="ExamPro &lt;noreply@yourdomain.com&gt;" />
+        </div>
+      </div>
+
+      <div style="padding-top:16px;border-top:1px solid var(--border);margin-bottom:18px;">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;">Access Control</div>
+        <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+          <input type="checkbox" id="set-allow-reg" />
+          <span>Allow new student registrations</span>
+        </label>
+      </div>
+
+      <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAdmin();
+initNav('admin');
+
+let usersLoaded = false, settingsLoaded = false;
+
+loadStats();
+
+function switchTab(tab) {
+  ['stats','users','settings'].forEach(t => {
+    document.getElementById('tab-'+t).style.display = t === tab ? 'block' : 'none';
+  });
+  document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', ['stats','users','settings'][i] === tab));
+  if (tab === 'users' && !usersLoaded) loadUsers();
+  if (tab === 'settings' && !settingsLoaded) loadSettings();
+}
+
+async function loadStats() {
+  try {
+    const [stats, attData] = await Promise.all([
+      GET('/users/stats'),
+      GET('/attempts')
+    ]);
+    document.getElementById('admin-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Total Students</div><div class="stat-value">${stats.total_students}</div></div>
+      <div class="stat-card"><div class="stat-label">Questions</div><div class="stat-value">${stats.total_questions}</div></div>
+      <div class="stat-card"><div class="stat-label">Active Exams</div><div class="stat-value">${stats.total_exams}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Attempts</div><div class="stat-value">${stats.total_attempts}</div></div>
+      <div class="stat-card"><div class="stat-label">Pass Rate</div><div class="stat-value" style="color:var(--green)">${stats.pass_rate}%</div></div>`;
+
+    const attempts = attData.attempts || [];
+    document.getElementById('recent-attempts').innerHTML = attempts.length
+      ? `<div class="card" style="padding:0;overflow:hidden;">
+          <table class="data-table">
+            <thead><tr><th>Student</th><th>Exam</th><th>Score</th><th>Result</th><th>Date</th></tr></thead>
+            <tbody>${attempts.slice(0,20).map(a => `
+              <tr>
+                <td style="color:var(--text2);">${a.user_name||'—'}</td>
+                <td style="font-weight:500;">${escHtml(a.exam_title)}</td>
+                <td style="font-family:var(--font-head);font-weight:700;color:${a.passed?'var(--green)':'var(--red)'};">${a.score}%</td>
+                <td><span class="tag ${a.passed?'tag-green':'tag-red'}">${a.passed?'PASS':'FAIL'}</span></td>
+                <td style="color:var(--text2);font-size:13px;">${fmtDate(a.submitted_at)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+         </div>`
+      : '<div class="empty"><div class="empty-icon">📊</div><h3>No attempts yet</h3></div>';
+  } catch (err) {
+    document.getElementById('admin-stats').innerHTML = `<div class="empty" style="grid-column:1/-1;"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+
+async function loadUsers() {
+  usersLoaded = true;
+  try {
+    const data = await GET('/users');
+    const users = data.users || [];
+    document.getElementById('users-table').innerHTML = `
+      <div class="card" style="padding:0;overflow:hidden;">
+        <table class="data-table">
+          <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Attempts</th><th>Last Login</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>${users.map(u => `
+            <tr>
+              <td style="font-weight:600;">${escHtml(u.name)}</td>
+              <td style="color:var(--text2);">${escHtml(u.email)}</td>
+              <td><span class="tag ${u.role==='admin'?'tag-accent':'tag-blue'}">${u.role}</span></td>
+              <td style="color:var(--text2);">${u.attempt_count}</td>
+              <td style="color:var(--text2);font-size:13px;">${u.last_login ? fmtDate(u.last_login) : 'Never'}</td>
+              <td><span class="tag ${u.is_active?'tag-green':'tag-red'}">${u.is_active?'Active':'Inactive'}</span></td>
+              <td><div class="table-actions">
+                <button class="btn btn-outline btn-sm" onclick="toggleRole('${u.id}','${u.role}')">
+                  ${u.role === 'admin' ? 'Demote' : 'Make Admin'}
+                </button>
+                <button class="btn ${u.is_active?'btn-danger':'btn-success'} btn-sm" onclick="toggleStatus('${u.id}',${!u.is_active})">
+                  ${u.is_active ? 'Disable' : 'Enable'}
+                </button>
+              </div></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  } catch (err) {
+    document.getElementById('users-table').innerHTML = `<div class="empty"><div class="empty-icon">⚠️</div><h3>${err.message}</h3></div>`;
+  }
+}
+
+async function toggleRole(id, currentRole) {
+  const newRole = currentRole === 'admin' ? 'student' : 'admin';
+  if (!confirm(`Change role to ${newRole}?`)) return;
+  try {
+    await PUT(`/users/${id}/role`, { role: newRole });
+    toast('Role updated', 'success');
+    usersLoaded = false; loadUsers();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function toggleStatus(id, is_active) {
+  try {
+    await PUT(`/users/${id}/status`, { is_active });
+    toast(`User ${is_active ? 'enabled' : 'disabled'}`, 'success');
+    usersLoaded = false; loadUsers();
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function loadSettings() {
+  settingsLoaded = true;
+  try {
+    const data = await GET('/users/settings');
+    const s = data.settings || {};
+    document.getElementById('set-platform-name').value = s.platform_name || 'ExamPro';
+    document.getElementById('set-email-notify').checked = s.email_notify === 'true';
+    document.getElementById('set-smtp-host').value = s.smtp_host || '';
+    document.getElementById('set-smtp-port').value = s.smtp_port || '587';
+    document.getElementById('set-smtp-user').value = s.smtp_user || '';
+    document.getElementById('set-email-from').value = s.email_from || '';
+    document.getElementById('set-allow-reg').checked = s.allow_registration !== 'false';
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function saveSettings() {
+  const settings = {
+    platform_name: document.getElementById('set-platform-name').value.trim() || 'ExamPro',
+    email_notify: document.getElementById('set-email-notify').checked ? 'true' : 'false',
+    smtp_host: document.getElementById('set-smtp-host').value.trim(),
+    smtp_port: document.getElementById('set-smtp-port').value.trim(),
+    smtp_user: document.getElementById('set-smtp-user').value.trim(),
+    smtp_pass: document.getElementById('set-smtp-pass').value,
+    email_from: document.getElementById('set-email-from').value.trim(),
+    allow_registration: document.getElementById('set-allow-reg').checked ? 'true' : 'false',
+  };
+  // Don't overwrite smtp_pass if empty
+  if (!settings.smtp_pass) delete settings.smtp_pass;
+  try {
+    await PUT('/users/settings', { settings });
+    toast('Settings saved!', 'success');
+  } catch (err) { toast(err.message, 'error'); }
+}
+</script>
+</body>
+</html>

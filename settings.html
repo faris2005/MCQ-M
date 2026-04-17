@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Settings — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<div class="main-content">
+<div class="container-sm">
+
+  <div class="page-header">
+    <div class="page-header-left">
+      <h2>Account Settings</h2>
+      <p>Manage your profile and preferences</p>
+    </div>
+  </div>
+
+  <!-- PROFILE -->
+  <div class="card" style="margin-bottom:20px;">
+    <h3 style="font-size:15px;font-weight:700;margin-bottom:18px;">Profile Information</h3>
+    <div style="display:flex;align-items:center;gap:16px;margin-bottom:24px;">
+      <div id="profile-avatar" style="width:60px;height:60px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-family:var(--font-head);font-weight:700;font-size:22px;color:#fff;flex-shrink:0;"></div>
+      <div>
+        <div id="profile-name" style="font-weight:700;font-size:17px;"></div>
+        <div id="profile-email" style="color:var(--text2);font-size:14px;"></div>
+        <div id="profile-role" style="margin-top:4px;"></div>
+      </div>
+    </div>
+    <div class="input-row">
+      <div class="form-group">
+        <label>Full Name</label>
+        <input type="text" id="set-name" />
+      </div>
+      <div class="form-group">
+        <label>Email Address</label>
+        <input type="email" id="set-email" />
+      </div>
+    </div>
+    <button class="btn btn-primary" onclick="saveProfile()">Save Profile</button>
+  </div>
+
+  <!-- CHANGE PASSWORD -->
+  <div class="card" style="margin-bottom:20px;">
+    <h3 style="font-size:15px;font-weight:700;margin-bottom:18px;">Change Password</h3>
+    <div class="form-group">
+      <label>New Password</label>
+      <input type="password" id="set-pw" placeholder="At least 6 characters" />
+    </div>
+    <div class="form-group">
+      <label>Confirm New Password</label>
+      <input type="password" id="set-pw2" placeholder="Repeat password" />
+    </div>
+    <button class="btn btn-primary" onclick="changePassword()">Update Password</button>
+  </div>
+
+  <!-- STATS SUMMARY -->
+  <div class="card">
+    <h3 style="font-size:15px;font-weight:700;margin-bottom:18px;">Your Statistics</h3>
+    <div class="grid-4" id="my-stats">
+      <div class="loading-center" style="grid-column:1/-1;"><div class="spinner"></div></div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+const user = requireAuth();
+initNav('');
+
+function loadProfile() {
+  const initials = user.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+  document.getElementById('profile-avatar').textContent = initials;
+  document.getElementById('profile-name').textContent = user.name;
+  document.getElementById('profile-email').textContent = user.email;
+  document.getElementById('profile-role').innerHTML = `<span class="tag ${user.role==='admin'?'tag-accent':'tag-blue'}">${user.role}</span>`;
+  document.getElementById('set-name').value = user.name;
+  document.getElementById('set-email').value = user.email;
+  loadMyStats();
+}
+
+async function loadMyStats() {
+  try {
+    const data = await GET('/attempts');
+    const attempts = data.attempts || [];
+    const total = attempts.length;
+    const passed = attempts.filter(a => a.passed).length;
+    const avg = total ? Math.round(attempts.reduce((s, a) => s + a.score, 0) / total) : 0;
+    const best = total ? Math.max(...attempts.map(a => a.score)) : 0;
+    document.getElementById('my-stats').innerHTML = `
+      <div class="stat-card"><div class="stat-label">Attempts</div><div class="stat-value">${total}</div></div>
+      <div class="stat-card"><div class="stat-label">Passed</div><div class="stat-value" style="color:var(--green)">${passed}</div></div>
+      <div class="stat-card"><div class="stat-label">Avg Score</div><div class="stat-value" style="color:var(--accent2)">${avg}%</div></div>
+      <div class="stat-card"><div class="stat-label">Best Score</div><div class="stat-value" style="color:var(--amber)">${best}%</div></div>`;
+  } catch (err) {
+    document.getElementById('my-stats').innerHTML = `<div style="color:var(--text3);font-size:13px;grid-column:1/-1;">Could not load stats</div>`;
+  }
+}
+
+async function saveProfile() {
+  const name = document.getElementById('set-name').value.trim();
+  const email = document.getElementById('set-email').value.trim();
+  if (!name || !email) { toast('Name and email required', 'error'); return; }
+  try {
+    const data = await PUT('/auth/profile', { name, email });
+    // Update stored user
+    const updated = { ...getUser(), ...data.user };
+    setAuth(getToken(), updated);
+    toast('Profile saved!', 'success');
+    document.getElementById('profile-name').textContent = updated.name;
+    document.getElementById('profile-email').textContent = updated.email;
+    const initials = updated.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    document.getElementById('profile-avatar').textContent = initials;
+    // update nav avatar
+    const navAvatar = document.querySelector('.nav-avatar');
+    if (navAvatar) navAvatar.textContent = initials;
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+async function changePassword() {
+  const pw = document.getElementById('set-pw').value;
+  const pw2 = document.getElementById('set-pw2').value;
+  if (!pw || pw.length < 6) { toast('Password must be 6+ characters', 'error'); return; }
+  if (pw !== pw2) { toast('Passwords do not match', 'error'); return; }
+  try {
+    const { name, email } = getUser();
+    await PUT('/auth/profile', { name, email, password: pw });
+    document.getElementById('set-pw').value = '';
+    document.getElementById('set-pw2').value = '';
+    toast('Password updated!', 'success');
+  } catch (err) { toast(err.message, 'error'); }
+}
+
+loadProfile();
+</script>
+</body>
+</html>

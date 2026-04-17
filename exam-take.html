@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Taking Exam — ExamPro</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  body { overflow-x: hidden; }
+  .exam-topbar {
+    background: rgba(17,17,24,.95);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 60px;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    gap: 16px;
+  }
+  .exam-body { padding-top: 80px; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="exam-topbar">
+  <div style="min-width:0;">
+    <div style="font-family:var(--font-head);font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="tb-title">Loading...</div>
+    <div style="font-size:12px;color:var(--text2);" id="tb-mode">—</div>
+  </div>
+  <div class="timer-display" id="tb-timer">—</div>
+  <div style="display:flex;gap:8px;">
+    <button class="btn btn-outline btn-sm" id="flag-btn" onclick="flagCurrent()">🚩 Flag</button>
+    <button class="btn btn-danger btn-sm" onclick="confirmSubmit()">Submit</button>
+  </div>
+</div>
+
+<div class="exam-body">
+<div class="container">
+  <div class="exam-layout">
+
+    <!-- MAIN QUESTION AREA -->
+    <div class="exam-main">
+      <div class="card" id="question-card">
+        <div class="loading-center"><div class="spinner"></div></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:14px;" id="nav-btns" style="display:none;">
+        <button class="btn btn-outline" onclick="prevQ()" id="prev-btn">← Previous</button>
+        <button class="btn btn-primary" onclick="nextOrSubmit()" id="next-btn">Next →</button>
+      </div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <div class="exam-sidebar">
+      <div class="card" style="margin-bottom:14px;">
+        <div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:12px;">Question Navigator</div>
+        <div class="q-nav-grid" id="q-nav"></div>
+        <hr style="margin:14px 0;">
+        <div style="display:flex;flex-direction:column;gap:7px;font-size:12px;color:var(--text3);">
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:14px;height:14px;border-radius:3px;background:var(--accent);"></div>Current</div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:14px;height:14px;border-radius:3px;background:rgba(108,99,255,.2);border:1.5px solid var(--accent);"></div>Answered</div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:14px;height:14px;border-radius:3px;background:var(--bg3);border:1.5px solid var(--border);"></div>Unanswered</div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:14px;height:14px;border-radius:3px;border:1.5px solid var(--amber);"></div>Flagged</div>
+        </div>
+      </div>
+      <div class="card" style="text-align:center;">
+        <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:8px;">Answered</div>
+        <div style="font-family:var(--font-head);font-size:32px;font-weight:800;" id="side-answered">0</div>
+        <div style="font-size:12px;color:var(--text3);" id="side-total">/ 0 questions</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</div>
+
+<!-- SUBMIT CONFIRM MODAL -->
+<div class="modal-overlay" id="modal-submit">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header"><h3>Submit Exam?</h3><button class="close-btn" onclick="closeModal('modal-submit')">✕</button></div>
+    <div class="modal-body" id="submit-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('modal-submit')">Keep Going</button>
+      <button class="btn btn-danger" onclick="doSubmit()">Submit Now</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAuth();
+
+const params = new URLSearchParams(location.search);
+const examId = params.get('id');
+if (!examId) window.location.href = '/pages/exams.html';
+
+let exam = null;
+let questions = [];
+let answers = {};       // qId -> selectedIndex
+let flagged = new Set();
+let current = 0;
+let timerInterval = null;
+let timerRemaining = 0;
+let startedAt = new Date().toISOString();
+let startedTs = Date.now();
+let isPractice = false;
+
+async function loadExam() {
+  try {
+    const data = await GET(`/exams/${examId}`);
+    exam = data.exam;
+    questions = exam.questions || [];
+    isPractice = exam.type === 'practice';
+
+    document.title = exam.title + ' — ExamPro';
+    document.getElementById('tb-title').textContent = exam.title;
+    document.getElementById('tb-mode').textContent = exam.type.charAt(0).toUpperCase() + exam.type.slice(1) + ' Mode';
+
+    if (exam.duration_minutes > 0) {
+      timerRemaining = exam.duration_minutes * 60;
+      updateTimer();
+      timerInterval = setInterval(() => {
+        timerRemaining--;
+        updateTimer();
+        if (timerRemaining <= 0) { clearInterval(timerInterval); toast('Time is up!', 'error'); doSubmit(); }
+      }, 1000);
+    } else {
+      document.getElementById('tb-timer').textContent = '∞';
+    }
+
+    document.getElementById('side-total').textContent = `/ ${questions.length} questions`;
+    renderQuestion();
+    buildNav();
+    document.getElementById('nav-btns').style.display = 'flex';
+  } catch (err) {
+    toast(err.message, 'error');
+    setTimeout(() => window.location.href = '/pages/exams.html', 2000);
+  }
+}
+
+function updateTimer() {
+  const m = Math.floor(timerRemaining / 60);
+  const s = timerRemaining % 60;
+  const el = document.getElementById('tb-timer');
+  el.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  el.className = 'timer-display' + (timerRemaining < 60 ? ' danger' : timerRemaining < 300 ? ' warn' : '');
+}
+
+function renderQuestion() {
+  const q = questions[current];
+  if (!q) return;
+  const total = questions.length;
+  const sel = answers[q.id];
+  const answered = Object.keys(answers).length;
+  document.getElementById('side-answered').textContent = answered;
+  document.getElementById('prev-btn').disabled = current === 0;
+  document.getElementById('next-btn').textContent = current === total - 1 ? 'Submit ✓' : 'Next →';
+  document.getElementById('flag-btn').textContent = flagged.has(q.id) ? '🚩 Unflag' : '🚩 Flag';
+
+  const qImg = q.image_data ? `<div style="margin-bottom:18px;"><img src="${q.image_data}" alt="Question image" class="img-preview" style="max-height:260px;" /></div>` : '';
+
+  const showResult = isPractice && sel !== undefined;
+  const correctIdx = q.correct;  // only present in practice mode from server
+
+  const optionsHtml = (q.options || []).map((opt, i) => {
+    let cls = 'option-item';
+    let mark = '';
+    if (showResult) {
+      if (i === correctIdx) { cls += ' show-correct'; mark = '<span class="option-mark" style="color:var(--green);">✓</span>'; }
+      else if (i === sel && sel !== correctIdx) { cls += ' wrong'; mark = '<span class="option-mark" style="color:var(--red);">✗</span>'; }
+    } else {
+      if (sel === i) cls += ' selected';
+    }
+    const clickable = !showResult;
+    return `<div class="${cls}" ${clickable ? `onclick="pickAnswer('${q.id}',${i})"` : ''}>
+      <div class="option-letter">${LETTERS[i]}</div>
+      <div class="option-text">${escHtml(opt.text || opt)}</div>
+      ${mark}
+    </div>`;
+  }).join('');
+
+  const explHtml = showResult && q.explanation
+    ? `<div class="explanation-box"><div class="explanation-label">Explanation</div>${escHtml(q.explanation)}</div>` : '';
+
+  const progressPct = Math.round(((current + 1) / total) * 100);
+
+  document.getElementById('question-card').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px;">
+      <span style="font-size:13px;color:var(--text3);font-weight:600;">Question ${current+1} of ${total}</span>
+      <div style="display:flex;gap:7px;">
+        ${q.subject ? `<span class="tag tag-accent">${escHtml(q.subject)}</span>` : ''}
+        ${q.difficulty ? `<span class="tag ${DIFF_TAG[q.difficulty]||'tag-amber'}">${q.difficulty}</span>` : ''}
+        ${flagged.has(q.id) ? '<span class="tag tag-amber">🚩 Flagged</span>' : ''}
+      </div>
+    </div>
+    <div class="progress-bar" style="margin-bottom:20px;">
+      <div class="progress-fill" style="width:${progressPct}%"></div>
+    </div>
+    <p style="font-size:17px;font-weight:500;line-height:1.65;margin-bottom:20px;">${escHtml(q.text)}</p>
+    ${qImg}
+    <div id="options-wrap">${optionsHtml}</div>
+    ${explHtml}`;
+}
+
+function pickAnswer(qId, idx) {
+  answers[qId] = idx;
+  document.getElementById('side-answered').textContent = Object.keys(answers).length;
+  renderQuestion();
+  buildNav();
+}
+
+function flagCurrent() {
+  const qId = questions[current]?.id;
+  if (!qId) return;
+  flagged.has(qId) ? flagged.delete(qId) : flagged.add(qId);
+  renderQuestion();
+  buildNav();
+}
+
+function buildNav() {
+  document.getElementById('q-nav').innerHTML = questions.map((q, i) => {
+    let cls = 'q-nav-btn';
+    if (i === current) cls += ' current';
+    else if (answers[q.id] !== undefined) cls += ' answered';
+    if (flagged.has(q.id)) cls += ' flagged';
+    return `<button class="${cls}" onclick="jumpTo(${i})">${i+1}</button>`;
+  }).join('');
+}
+
+function jumpTo(i) { current = i; renderQuestion(); buildNav(); }
+function prevQ() { if (current > 0) { current--; renderQuestion(); buildNav(); } }
+function nextOrSubmit() {
+  if (current < questions.length - 1) { current++; renderQuestion(); buildNav(); }
+  else confirmSubmit();
+}
+
+function confirmSubmit() {
+  const total = questions.length;
+  const answered = Object.keys(answers).length;
+  const unanswered = total - answered;
+  document.getElementById('submit-body').innerHTML = `
+    <div style="text-align:center;padding:10px 0 4px;">
+      <div style="font-size:44px;margin-bottom:14px;">📋</div>
+      <p style="font-size:15px;margin-bottom:16px;">You answered <strong>${answered}</strong> of <strong>${total}</strong> questions.</p>
+      ${unanswered > 0
+        ? `<div style="background:rgba(245,158,11,.09);border:1px solid rgba(245,158,11,.3);border-radius:var(--radius2);padding:10px;color:var(--amber);font-size:13px;">⚠️ ${unanswered} question${unanswered > 1 ? 's are' : ' is'} unanswered.</div>`
+        : '<div style="color:var(--green);font-size:14px;">✓ All questions answered!</div>'}
+    </div>`;
+  openModal('modal-submit');
+}
+
+async function doSubmit() {
+  clearInterval(timerInterval);
+  closeModal('modal-submit');
+  const timeSpent = Math.floor((Date.now() - startedTs) / 1000);
+  const submitBtn = document.querySelector('#modal-submit .btn-danger');
+  if (submitBtn) submitBtn.disabled = true;
+
+  try {
+    const data = await POST('/attempts', {
+      exam_id: examId,
+      answers,
+      started_at: startedAt,
+      time_spent_seconds: timeSpent
+    });
+    // Store result for result page
+    sessionStorage.setItem('ep_result', JSON.stringify({ ...data, exam, questions }));
+    window.location.href = '/pages/result.html';
+  } catch (err) {
+    toast(err.message, 'error');
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+// Prevent accidental navigation
+window.addEventListener('beforeunload', e => {
+  if (Object.keys(answers).length > 0) {
+    e.preventDefault(); e.returnValue = '';
+  }
+});
+
+loadExam();
+</script>
+</body>
+</html>
